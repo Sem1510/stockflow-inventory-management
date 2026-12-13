@@ -57,7 +57,7 @@ def test_health_endpoint_returns_503_when_db_unavailable() -> None:
 
 def test_csrf_endpoint_issues_token_and_cookie() -> None:
     client = APIClient()
-    response = client.get("/api/v1/auth/csrf/")
+    response = client.get("/api/v1/auth/csrf/", secure=True)
 
     assert response.status_code == 200
     assert "csrfToken" in response.json()

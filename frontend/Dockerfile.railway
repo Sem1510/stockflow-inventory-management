@@ -1,0 +1,15 @@
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
+COPY . .
+RUN npm run build
+
+FROM nginx:stable-alpine
+ENV PORT=8080 BACKEND_HOST=backend.railway.internal \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    NGINX_ENVSUBST_FILTER="^(BACKEND_HOST|NGINX_LOCAL_RESOLVERS)$"
+COPY nginx.railway.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist/ /usr/share/nginx/html/
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]

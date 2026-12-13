@@ -423,3 +423,10 @@ This document tracks completed phases, modified files, database migrations, test
 - Removed the shared seed password. The optional seeder requires an explicit password for new accounts. Existing records are unchanged. Test fixtures generate their own values. Static asset collection uses a temporary build key.
 - Updated the README with the architecture, data model, setup commands, screenshots, API, verification results and limitations. No migrations.
 - Ruff and 57 MySQL tests passed after the seeder changes. The most recent frontend and browser runs passed 35 and 6 tests respectively. The GitHub Actions workflow passed actionlint locally. Hosted CI, Docker runtime and deployment remain unverified.
+
+## Railway preparation (2026-12-13)
+
+- Added separate Dockerfiles, Railway configs, production settings, protected media routes, proxy template and deployment instructions. No schema changes. Existing migrations run through the private Backend pre-deploy command only when deployed.
+- Without a writable existing media mount, save records without attachments. HTTPS stays enforced outside the health probe. Development and Compose settings remain unchanged.
+- Local checks passed for the Railway schema, Django deployment and OpenAPI, 154 collected static files, seven focused health/security tests, frontend build and 35 Vitest tests. Native Nginx verified redirects, proxying, CSRF, private media denial, static assets and SPA routing against local Django with a simulated database probe. The Vite bundle warning remains.
+- No Docker engine was available. Container builds, live Railway DNS, cloud MySQL 9.7.4 and migrations remain unverified. No push or deployment performed.

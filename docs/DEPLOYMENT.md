@@ -1,5 +1,73 @@
 # StockFlow Production Deployment Guide
 
+## Railway · kind-spirit / production
+
+Use the existing MySQL service and the GitHub repository `stockflow-inventory-management`. The intended topology is public HTTPS → Frontend Nginx → private Backend → private MySQL. The settings below describe the deployment target. They have not been applied to Railway.
+
+**Before pushing** check automatic deploys on every GitHub-connected service. A push to a watched branch can trigger a deployment. Pause automatic deployments first if the release should be manual. Do not change live variables until ready to review and deploy the changes.
+
+### Service settings
+
+| Railway setting | Backend | Frontend |
+| --- | --- | --- |
+| Root Directory | `/backend` | `/frontend` |
+| Custom Config File (repository absolute) | `/backend/railway.toml` | `/frontend/railway.toml` |
+| Builder | Dockerfile | Dockerfile |
+| Dockerfile path within build context | `Dockerfile.railway` | `Dockerfile.railway` |
+| Build command override | Empty | Empty |
+| Start command override | Empty, use image CMD | Empty, use image CMD |
+| Pre-deploy command | `python manage.py migrate --noinput --settings=config.settings.railway` | Empty |
+| Health path and timeout | `/api/v1/health/`, 120 seconds | `/healthz`, 60 seconds |
+| PORT | `8000` | `8080` |
+| Public Networking | No domain or TCP proxy | One HTTPS domain, target 8080 |
+| Replicas | 1 | 1 |
+
+The [backend config](../backend/railway.toml) and [frontend config](../frontend/railway.toml) specify Dockerfile paths and probes. Railway resolves the [config file path from the repository root](https://docs.railway.com/guides/monorepo). If using dashboard settings instead of a config file, set `RAILWAY_DOCKERFILE_PATH=Dockerfile.railway` on each service and enter the table's pre-deploy and health settings. Do not schedule migrations twice. Leave the original Compose Dockerfiles unchanged.
+
+Keep the MySQL service in the same environment. Verify that no public domain or TCP proxy remains on MySQL or Backend before release. Confirm private connectivity before removing any existing route used by another client.
+
+### Variables
+
+Replace `<public-host>` below with the exact Frontend hostname, without a scheme, slash or path. Use literal values for the public host to avoid circular service dependencies. Preserve existing secrets in Railway. The examples assume services named `Backend` and `MySQL`. Match the service names in Railway's variable picker if they differ.
+
+**Backend only**
+
+| Key | Value |
+| --- | --- |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.railway` |
+| `DJANGO_DEBUG` | `False` |
+| `DJANGO_SECRET_KEY` | Existing private, stable, high-entropy secret |
+| `DJANGO_ALLOWED_HOSTS` | `<public-host>,${{RAILWAY_PRIVATE_DOMAIN}}` |
+| `CSRF_TRUSTED_ORIGINS` | `https://<public-host>` |
+| `CORS_ALLOWED_ORIGINS` | `https://<public-host>` |
+| `FRONTEND_BASE_URL` | `https://<public-host>` |
+| `SECURE_SSL_REDIRECT` | `True`, enforced for Railway |
+| `DB_HOST` | `${{MySQL.RAILWAY_PRIVATE_DOMAIN}}` |
+| `DB_PORT` | `3306`, the internal MySQL port |
+| `DB_NAME` | `railway` |
+| `DB_USER` and `DB_PASSWORD` | Keep the existing dedicated application credentials in Backend secrets. Never substitute the MySQL root account. |
+| `PORT` | `8000` |
+
+**Frontend only** set `PORT=8080` and `BACKEND_HOST=${{Backend.RAILWAY_PRIVATE_DOMAIN}}`. This is a bare hostname like `backend.railway.internal`, without scheme or port. Keep DB credentials, Django keys and private values out of the frontend and all `VITE_` variables. No public API base URL is needed.
+
+### Build and release
+
+1. Backend uses [Dockerfile.railway](../backend/Dockerfile.railway) with Python 3.12 and production requirements only. Static collection runs with network disabled and a process-only random key. No database connection or Railway secret is needed in the image build.
+2. Before the first release, verify a recoverable backup, schema privileges for Django migrations, InnoDB and `utf8mb4_unicode_ci` on the target schema. The reported existing server is MySQL 9.7.4. Local MySQL 8 results do not validate that server. In a private Backend shell with the intended release image, inspect `python manage.py check --deploy` and `python manage.py migrate --plan` when available. The [Railway pre-deploy step](https://docs.railway.com/deployments/pre-deploy-command) runs the migration once per deployment before startup. Investigate any failure before retrying. Never reset, fake or seed the production database.
+3. Backend starts as an unprivileged user with `gunicorn config.wsgi:application --bind '[::]:8000' --workers 1 --threads 2 --timeout 60 --error-logfile -`. The IPv6 wildcard accepts private IPv6 and IPv4-mapped connections on dual-stack Linux. The [Railway health hostname](https://docs.railway.com/deployments/healthchecks) is added in settings. Only the exact health path permits plain HTTP. A successful database probe returns 200 and a failed probe returns 503.
+4. Frontend uses [Dockerfile.railway](../frontend/Dockerfile.railway) and starts with `nginx -g 'daemon off;'`. The official image renders the [template](../frontend/nginx.railway.conf.template) at startup using its local DNS resolvers. Keep its entrypoint enabled. Nginx serves React routes, proxies `/api/`, `/static/` and `/media/` through [private DNS](https://docs.railway.com/networking/private-networking), and blocks public Django admin access. It preserves the public host and the [edge HTTPS scheme](https://docs.railway.com/networking/public-networking/specs-and-limits). Keep session and CSRF cookies secure. Never resolve a redirect loop by disabling HTTPS.
+5. After an approved deployment, check `https://<public-host>/healthz` and `https://<public-host>/api/v1/health/` separately. Verify login, CSRF-protected writes, dashboard refresh, a direct React route and invoice PDF download. If a rollout fails, inspect the failed stage and migration history before reverting images. Reverting an image does not undo database changes.
+
+### Uploads without new resources
+
+Container files do not survive replacement. With no existing writable [volume](https://docs.railway.com/guides/volumes) mounted at `/app/media`, Railway settings reject new product images, logos and receipt attachments with a validation message. Save records without attachments. CSV imports and on-demand invoice PDFs do not require a media volume.
+
+If a suitable persistent mount is already available, it must belong to Backend, be writable by the image's `stockflow` user, and expose Railway's automatic `RAILWAY_VOLUME_MOUNT_PATH=/app/media`. Do not fake this variable or reuse MySQL's data volume. Back up uploads separately. Django checks the active business and record before serving a file. Expense receipts also require expense access and download as attachments. No storage service, subscription upgrade or demo password is required for the default setup.
+
+---
+
+## Docker Compose production guide
+
 This guide describes how to deploy **StockFlow — Smart Inventory & Billing Management System** in production using Docker Compose, Gunicorn, Nginx (same-origin reverse proxy), MySQL 8.0 (InnoDB), persistent volumes, and TLS/HTTPS termination.
 
 ---

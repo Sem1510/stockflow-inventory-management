@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from django.conf import settings
 from rest_framework import serializers
 
 ALLOWED_RASTER_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -19,6 +20,11 @@ def validate_uploaded_file(
     """Enforce maximum byte size and strict lowercase extension allowlist."""
     if uploaded is None:
         return uploaded
+
+    if not getattr(settings, "MEDIA_UPLOADS_ENABLED", True):
+        raise serializers.ValidationError(
+            f"{field_label} storage is unavailable. Save without the attachment."
+        )
 
     size = getattr(uploaded, "size", 0)
     if size and size > max_bytes:

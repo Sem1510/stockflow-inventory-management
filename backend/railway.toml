@@ -1,0 +1,8 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.railway"
+
+[deploy]
+preDeployCommand = ["python manage.py migrate --noinput --settings=config.settings.railway"]
+healthcheckPath = "/api/v1/health/"
+healthcheckTimeout = 120
